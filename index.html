@@ -341,7 +341,6 @@
 					</button>
 					<button id="resetBtn" class="outline">Reset form</button>
 				</div>
-
 			</div>
 		</div>
 
@@ -352,12 +351,29 @@
 			<div id="resultPanel" class="result-card" style="display: none">
 				<div id="screenshotContent" class="screenshot-content">
 					<div class="result-header">
-						<span id="resultsTitle"><strong>Random Counter Results</strong></span>
+						<span id="resultsTitle"
+							><strong>Random Counter Results</strong></span
+						>
 						<span class="badge" id="maxCountDisplay">max: --</span>
 					</div>
 					<div id="peopleTableContainer">
 						<!-- table will be injected -->
 					</div>
+
+					<div class="modal-actions">
+						<button id="screenshotBtn" class="primary" type="button">
+							Download screenshot
+						</button>
+						<button id="closeResultBtn" class="outline" type="button">
+							Close
+						</button>
+					</div>
+
+					<div
+						id="screenshotStatus"
+						class="footer-note screenshot-status"
+						role="status"
+						aria-live="polite"></div>
 					<div id="uniqueLinkContainer" class="link-area">
 						<!-- dynamic link & copy -->
 					</div>
@@ -366,19 +382,6 @@
 						accessible via the unique link.
 					</div>
 				</div>
-				<div class="modal-actions">
-					<button id="screenshotBtn" class="primary" type="button">
-						Download screenshot
-					</button>
-					<button id="closeResultBtn" class="outline" type="button">
-						Close
-					</button>
-				</div>
-				<div
-					id="screenshotStatus"
-					class="footer-note screenshot-status"
-					role="status"
-					aria-live="polite"></div>
 			</div>
 		</dialog>
 
