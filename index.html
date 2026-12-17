@@ -248,6 +248,9 @@
 				margin-top: 1.2rem;
 				color: #6c7f9c;
 			}
+			#statusMessage.error {
+				color: #b91c1c;
+			}
 			@media (max-width: 550px) {
 				.inner {
 					padding: 1.2rem;
@@ -286,15 +289,7 @@
 						id="peopleList"
 						placeholder="Alice&#10;Bob&#10;Carlos&#10;Diana&#10;Elena"></textarea>
 					<div class="helper">
-						For offline user, results are stored in browser's localStorage.
-						Redirect to online storage so you can each share link corresponds of
-						a specific draw to everyone.
-						<a
-							href="./Test/index.html"
-							target="_blank"
-							rel="noopener noreferrer"
-							>View online version</a
-						>
+						Results are saved online, so you can share a link to this draw.
 					</div>
 				</div>
 
@@ -304,6 +299,11 @@
 					</button>
 					<button id="resetBtn" class="outline">Reset form</button>
 				</div>
+				<div
+					id="statusMessage"
+					class="footer-note"
+					role="status"
+					aria-live="polite"></div>
 
 				<!-- dynamic result panel (shows after generation or load) -->
 				<div id="resultPanel" class="result-card" style="display: none">
@@ -318,86 +318,66 @@
 						<!-- dynamic link & copy -->
 					</div>
 					<div class="footer-note">
-						🔒 Each draw uses unique random seeds. Stored permanently with this
+						Each draw is stored in Firebase and can be reopened with its share
 						link.
-					</div>
-					<div class="footer-note">
-						For offline user, results are stored in browser's localStorage.
-						Redirect to online storage so you can each share link corresponds of
-						a specific draw to everyone.
-						<a
-							href="./Test/index.html"
-							target="_blank"
-							rel="noopener noreferrer"
-							>View online version</a
-						>
 					</div>
 				</div>
 			</div>
 		</div>
 
-		<script>
+		<script type="module">
+			import { db } from "./Test/firebase.js";
+			import {
+				addDoc,
+				collection,
+				doc,
+				getDoc,
+				serverTimestamp,
+			} from "https://www.gstatic.com/firebasejs/12.13.0/firebase-firestore.js";
+
 			(function () {
-				// ---------- STORAGE KEY & HELPERS ----------
-				// We use localStorage to keep the mapping: shortId -> full data snapshot
-				// And we also keep current active session id for linking.
+				const SAVE_PENDING_WARNING_MS = 10000;
 
-				// Storage structure:
-				// "randcounter_sessions": { [sessionId]: { collector, peopleArray, numbersArray, createdAt, totalPeople } }
-				// Additionally we maintain "randcounter_currentId" to optionally restore last generated session on load? But better:
-				// On page load, check url hash OR query param ?id=xxx.
-				// If id present and valid -> load that session and display (read-only mode but can regenerate new from same list? we'll allow regenerate fresh? Actually we want to preserve but user can still generate new numbers for same people? We'll implement: load session data into form fields, then if user clicks generate again it creates new session with fresh random numbers and stores new ID.
-				// This fits "unique link" behaviour: each stored snapshot has unique ID.
+				async function storeSession(collector, peopleArray, numbersArray) {
+					const results = peopleArray.map((name, index) => ({
+						name,
+						number: numbersArray[index],
+					}));
+					const docRef = await addDoc(collection(db, "randomResults"), {
+						collectorName: collector,
+						maxNumber: peopleArray.length,
+						results,
+						createdAt: serverTimestamp(),
+					});
+					return docRef.id;
+				}
 
-				const STORAGE_KEY = "randcounter_sessions";
+				async function getSession(id) {
+					const snapshot = await getDoc(doc(db, "randomResults", id));
+					if (!snapshot.exists()) return null;
 
-				// Helper: load all sessions
-				function loadSessions() {
-					const raw = localStorage.getItem(STORAGE_KEY);
-					if (!raw) return {};
-					try {
-						return JSON.parse(raw);
-					} catch (e) {
-						return {};
+					const data = snapshot.data();
+					if (
+						typeof data.collectorName !== "string" ||
+						!Array.isArray(data.results) ||
+						!data.results.every(
+							(person) =>
+								person !== null &&
+								typeof person.name === "string" &&
+								Number.isInteger(person.number),
+						)
+					) {
+						throw new Error("The saved draw has an invalid data format.");
 					}
-				}
 
-				function saveSessions(sessions) {
-					localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
-				}
-
-				// generate a short unique id (8 chars alphanum, enough for demo)
-				function generateShortId() {
-					return (
-						Math.random().toString(36).substring(2, 10) +
-						Date.now().toString(36)
-					);
-				}
-
-				// store a new session: collector, peopleArray (list of names), numbersArray (generated based on maxPeople)
-				// returns sessionId
-				function storeSession(collector, peopleArray, numbersArray) {
-					const sessions = loadSessions();
-					const sessionId = generateShortId();
-					const totalPeople = peopleArray.length;
-					sessions[sessionId] = {
-						collector: collector,
-						people: peopleArray,
-						numbers: numbersArray,
-						totalPeople: totalPeople,
-						createdAt: Date.now(),
+					return {
+						collector: data.collectorName,
+						maxNumber: Number.isInteger(data.maxNumber)
+							? data.maxNumber
+							: data.results.length,
+						people: data.results.map((person) => person.name),
+						numbers: data.results.map((person) => person.number),
 					};
-					saveSessions(sessions);
-					return sessionId;
-				}
-
-				// update existing session (if needed, but we'll rather create new on regen)
-				// However we also want to allow "re-generation" based on same people list? new session new link.
-
-				// get session by id
-				function getSession(id) {
-					const sessions = loadSessions();
-					return sessions[id] || null;
 				}
 
 				// generate random numbers for N people (max number = N, each gets 1..N unique? No spec says "random number for all of them based of the maximum number of people".
@@ -420,6 +400,7 @@
 					peopleArray,
 					numbersArray,
 					sessionId,
+					maxNumber = peopleArray.length,
 				) {
 					const panel = document.getElementById("resultPanel");
 					const tableContainer = document.getElementById(
@@ -437,8 +418,7 @@
 						return;
 					}
 
-					const maxNum = peopleArray.length;
-					maxCountSpan.innerText = `max: ${maxNum}  |  collector: ${escapeHtml(collectorName || "—")}`;
+					maxCountSpan.innerText = `max: ${maxNumber}  |  collector: ${escapeHtml(collectorName || "—")}`;
 
 					// build table
 					let html = `<table>
@@ -476,7 +456,6 @@
 								navigator.clipboard
 									.writeText(uniqueUrl)
 									.then(() => {
-										const originalText = copyBtn.innerText;
 										copyBtn.innerText = "✓";
 										setTimeout(() => {
 											copyBtn.innerText = "📋";
@@ -505,7 +484,7 @@
 				}
 
 				// main generation logic from current input fields
-				function generateFromCurrentInput() {
+				async function generateFromCurrentInput() {
 					const collectorInput = document.getElementById("collectorName");
 					const peopleTextarea = document.getElementById("peopleList");
 					let collector = collectorInput.value.trim();
@@ -515,8 +494,8 @@
 						.filter((line) => line.trim().length > 0);
 					// remove duplicates? we preserve order as given, but allow duplicates names? possible but okay
 					if (peopleLines.length === 0) {
-						alert("Please enter at least one person name.");
-						return null;
+						setStatus("Please enter at least one person name.", true);
+						return false;
 					}
 					// clean each name (trim)
 					peopleLines = peopleLines.map((p) => p.trim());
@@ -525,7 +504,11 @@
 					const total = peopleLines.length;
 					const randomNumbers = generateDistinctRandomNumbers(total);
 					// store session
-					const sessionId = storeSession(collector, peopleLines, randomNumbers);
+					const sessionId = await storeSession(
+						collector,
+						peopleLines,
+						randomNumbers,
+					);
 					// render result
 					renderResultPanel(collector, peopleLines, randomNumbers, sessionId);
 
@@ -533,27 +516,24 @@
 					// we will update browser history with new id (without full reload)
 					const newUrl = `${window.location.href.split("?")[0].split("#")[0]}?id=${sessionId}`;
 					window.history.pushState({}, "", newUrl);
-					return sessionId;
+					setStatus("Draw saved to Firebase. Share the link to reopen it.");
+					return true;
 				}
 
 				// load session from id and populate form fields & results (display)
-				function loadSessionAndDisplay(sessionId) {
-					const session = getSession(sessionId);
+				async function loadSessionAndDisplay(sessionId) {
+					const session = await getSession(sessionId);
 					if (!session) {
-						console.warn("Session not found", sessionId);
-						// fallback: hide panel or show error
 						const panel = document.getElementById("resultPanel");
 						const tableContainer = document.getElementById(
 							"peopleTableContainer",
 						);
-						if (panel) {
-							tableContainer.innerHTML =
-								'<div class="empty-state">❌ Invalid or expired session link. Please generate new random counter.</div>';
-							document.getElementById("maxCountDisplay").innerText = "max: --";
-							const linkDiv = document.getElementById("uniqueLinkContainer");
-							if (linkDiv) linkDiv.innerHTML = "";
-							panel.style.display = "block";
-						}
+						tableContainer.innerHTML =
+							'<div class="empty-state">No draw was found for this link.</div>';
+						document.getElementById("maxCountDisplay").innerText = "max: --";
+						document.getElementById("uniqueLinkContainer").innerHTML = "";
+						panel.style.display = "block";
+						setStatus("No saved draw was found for this link.", true);
 						return false;
 					}
 					// populate form fields with session data
@@ -567,12 +547,32 @@
 						session.people,
 						session.numbers,
 						sessionId,
+						session.maxNumber,
 					);
 					// also update URL to current id
 					const cleanUrl = window.location.href.split("?")[0].split("#")[0];
 					const newUrl = `${cleanUrl}?id=${sessionId}`;
 					window.history.replaceState({}, "", newUrl);
+					setStatus("Saved draw loaded from Firebase.");
 					return true;
+				}
+
+				function setStatus(message, isError = false) {
+					const statusMessage = document.getElementById("statusMessage");
+					statusMessage.textContent = message;
+					statusMessage.classList.toggle("error", isError);
+				}
+
+				function getSaveErrorMessage(error) {
+					switch (error?.code) {
+						case "permission-denied":
+							return "Firebase denied the save. Check the Firestore security rules.";
+						case "unavailable":
+						case "deadline-exceeded":
+							return "Firebase could not be reached. Check your internet connection and try again.";
+						default:
+							return "Could not save the draw to Firebase. Check your connection and Firestore configuration, then try again.";
+					}
 				}
 
 				// reset form and clear result panel (but doesn't delete stored sessions, just UI)
@@ -581,33 +581,43 @@
 					document.getElementById("peopleList").value = "";
 					const panel = document.getElementById("resultPanel");
 					panel.style.display = "none";
+					setStatus("");
 					// optional: clear url id param but keep same page without id
 					const baseUrl = window.location.href.split("?")[0].split("#")[0];
 					window.history.replaceState({}, "", baseUrl);
 				}
 
 				// on page load: check URL id parameter
-				function onPageLoad() {
-					const urlParams = new URLSearchParams(window.location.search);
-					const sessionId = urlParams.get("id");
-					if (sessionId && sessionId.length > 0) {
-						const success = loadSessionAndDisplay(sessionId);
-						if (!success) {
-							// show maybe fallback
-							resetForm();
-						}
-					} else {
-						// nothing loaded, check if there's any default? maybe do nothing, panel hidden.
-						document.getElementById("resultPanel").style.display = "none";
-					}
-
-					// attach event listeners
+				async function onPageLoad() {
 					const generateBtn = document.getElementById("generateBtn");
 					const resetBtn = document.getElementById("resetBtn");
 
-					generateBtn.addEventListener("click", (e) => {
+					generateBtn.addEventListener("click", async (e) => {
 						e.preventDefault();
-						generateFromCurrentInput();
+						if (window.location.protocol === "file:") {
+							setStatus(
+								"Firebase needs this page served over HTTP or HTTPS. Start a local web server or open the hosted site, then try again.",
+								true,
+							);
+							return;
+						}
+						generateBtn.disabled = true;
+						setStatus("Saving draw to Firebase...");
+						const pendingWarning = window.setTimeout(() => {
+							setStatus(
+								"Firebase has not confirmed the save yet. Check your connection and keep this page open; don't submit again while the save is pending.",
+								true,
+							);
+						}, SAVE_PENDING_WARNING_MS);
+						try {
+							await generateFromCurrentInput();
+						} catch (error) {
+							console.error("Could not save draw to Firebase.", error);
+							setStatus(getSaveErrorMessage(error), true);
+						} finally {
+							window.clearTimeout(pendingWarning);
+							generateBtn.disabled = false;
+						}
 					});
 
 					resetBtn.addEventListener("click", (e) => {
@@ -615,10 +625,27 @@
 						resetForm();
 					});
 
-					// Optional: if someone manually modifies people list and wants to generate fresh, button works.
+					const urlParams = new URLSearchParams(window.location.search);
+					const sessionId = urlParams.get("id");
+					if (sessionId && sessionId.length > 0) {
+						try {
+							await loadSessionAndDisplay(sessionId);
+						} catch (error) {
+							console.error("Could not load draw from Firebase.", error);
+							document.getElementById("resultPanel").style.display = "block";
+							document.getElementById("peopleTableContainer").innerHTML =
+								'<div class="empty-state">Unable to load this draw. Please try again later.</div>';
+							document.getElementById("uniqueLinkContainer").innerHTML = "";
+							setStatus(
+								"Unable to load the draw from Firebase. Please try again later.",
+								true,
+							);
+						}
+					} else {
+						document.getElementById("resultPanel").style.display = "none";
+					}
 				}
 
-				// Expose for potential debugging no needed.
 				onPageLoad();
 			})();
 		</script>
