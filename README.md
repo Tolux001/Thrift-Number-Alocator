@@ -11,6 +11,7 @@ A lightweight web app that assigns each participant a unique random number withi
 - Add multiple participants
 - Generate unique random numbers within a specified range
 - Persist results to Firestore and share via a result link
+- View results in a modal and download them as a PNG screenshot
 
 ## Files
 

@@ -248,12 +248,49 @@
 				margin-top: 1.2rem;
 				color: #6c7f9c;
 			}
+			.result-dialog {
+				width: min(720px, calc(100% - 2rem));
+				max-width: none;
+				max-height: calc(100% - 2rem);
+				margin: auto;
+				padding: 0;
+				border: 0;
+				border-radius: 1.5rem;
+				background: transparent;
+				overflow: auto;
+			}
+			.result-dialog::backdrop {
+				background: rgba(15, 23, 42, 0.65);
+				backdrop-filter: blur(3px);
+			}
+			.result-card {
+				margin: 0;
+			}
+			.screenshot-content {
+				padding: 1.2rem;
+				background: #f8fafc;
+				border-radius: 1rem;
+			}
+			.modal-actions {
+				display: flex;
+				justify-content: flex-end;
+				flex-wrap: wrap;
+				gap: 0.75rem;
+				margin-top: 1rem;
+			}
+			.screenshot-status {
+				min-height: 1.2rem;
+				text-align: right;
+			}
 			@media (max-width: 550px) {
 				.inner {
 					padding: 1.2rem;
 				}
 				button {
 					padding: 0.6rem 1.2rem;
+				}
+				.screenshot-content {
+					padding: 0.75rem;
 				}
 			}
 		</style>
@@ -285,7 +322,7 @@
 					<textarea
 						id="peopleList"
 						placeholder="Alice&#10;Bob&#10;Carlos&#10;Diana&#10;Elena"></textarea>
-					<div class="helper">
+					<!-- <div class="helper">
 						For offline user, results are stored in browser's localStorage.
 						Redirect to online storage so you can each share link corresponds of
 						a specific draw to everyone.
@@ -295,7 +332,7 @@
 							rel="noopener noreferrer"
 							>View online version</a
 						>
-					</div>
+					</div> -->
 				</div>
 
 				<div class="button-row">
@@ -305,10 +342,17 @@
 					<button id="resetBtn" class="outline">Reset form</button>
 				</div>
 
-				<!-- dynamic result panel (shows after generation or load) -->
-				<div id="resultPanel" class="result-card" style="display: none">
+			</div>
+		</div>
+
+		<dialog
+			id="resultDialog"
+			class="result-dialog"
+			aria-labelledby="resultsTitle">
+			<div id="resultPanel" class="result-card" style="display: none">
+				<div id="screenshotContent" class="screenshot-content">
 					<div class="result-header">
-						<span><strong>Random Counter Results</strong></span>
+						<span id="resultsTitle"><strong>Random Counter Results</strong></span>
 						<span class="badge" id="maxCountDisplay">max: --</span>
 					</div>
 					<div id="peopleTableContainer">
@@ -318,26 +362,30 @@
 						<!-- dynamic link & copy -->
 					</div>
 					<div class="footer-note">
-						🔒 Each draw uses unique random seeds. Stored permanently with this
-						link.
-					</div>
-					<div class="footer-note">
-						For offline user, results are stored in browser's localStorage.
-						Redirect to online storage so you can each share link corresponds of
-						a specific draw to everyone.
-						<a
-							href="./Test/index.html"
-							target="_blank"
-							rel="noopener noreferrer"
-							>View online version</a
-						>
+						🔒 Each draw uses unique random seeds. Stored on your browser
+						accessible via the unique link.
 					</div>
 				</div>
+				<div class="modal-actions">
+					<button id="screenshotBtn" class="primary" type="button">
+						Download screenshot
+					</button>
+					<button id="closeResultBtn" class="outline" type="button">
+						Close
+					</button>
+				</div>
+				<div
+					id="screenshotStatus"
+					class="footer-note screenshot-status"
+					role="status"
+					aria-live="polite"></div>
 			</div>
-		</div>
+		</dialog>
 
 		<script>
 			(function () {
+				let html2canvasLoadPromise;
+
 				// ---------- STORAGE KEY & HELPERS ----------
 				// We use localStorage to keep the mapping: shortId -> full data snapshot
 				// And we also keep current active session id for linking.
@@ -433,7 +481,7 @@
 							'<div class="empty-state">⚠️ No people in list. Add at least one person.</div>';
 						maxCountSpan.innerText = "max: 0";
 						linkContainer.innerHTML = "";
-						panel.style.display = "block";
+						showResultDialog();
 						return;
 					}
 
@@ -462,10 +510,9 @@
 					const baseUrl = window.location.href.split("?")[0].split("#")[0];
 					const uniqueUrl = `${baseUrl}?id=${sessionId}`;
 					linkContainer.innerHTML = `
-                <span style="font-weight:500;">🔗 Unique shareable link:</span>
+                <span style="font-weight:500;">🔗 Unique link:</span>
                 <code id="shareLinkText">${escapeHtml(uniqueUrl)}</code>
                 <button class="copy-btn" id="copyLinkBtn" title="Copy link">📋</button>
-                <span style="font-size:0.7rem; color:#4b6a9b;">(store this link to access results later)</span>
             `;
 					// attach copy event
 					const copyBtn = document.getElementById("copyLinkBtn");
@@ -486,7 +533,14 @@
 							}
 						});
 					}
+					showResultDialog();
+				}
+
+				function showResultDialog() {
+					const panel = document.getElementById("resultPanel");
+					const dialog = document.getElementById("resultDialog");
 					panel.style.display = "block";
+					if (!dialog.open) dialog.showModal();
 				}
 
 				// simple escape against XSS
@@ -552,7 +606,7 @@
 							document.getElementById("maxCountDisplay").innerText = "max: --";
 							const linkDiv = document.getElementById("uniqueLinkContainer");
 							if (linkDiv) linkDiv.innerHTML = "";
-							panel.style.display = "block";
+							showResultDialog();
 						}
 						return false;
 					}
@@ -581,6 +635,8 @@
 					document.getElementById("peopleList").value = "";
 					const panel = document.getElementById("resultPanel");
 					panel.style.display = "none";
+					const dialog = document.getElementById("resultDialog");
+					if (dialog.open) dialog.close();
 					// optional: clear url id param but keep same page without id
 					const baseUrl = window.location.href.split("?")[0].split("#")[0];
 					window.history.replaceState({}, "", baseUrl);
@@ -615,7 +671,89 @@
 						resetForm();
 					});
 
+					document
+						.getElementById("closeResultBtn")
+						.addEventListener("click", () => {
+							document.getElementById("resultDialog").close();
+						});
+
+					document
+						.getElementById("screenshotBtn")
+						.addEventListener("click", downloadResultScreenshot);
+
 					// Optional: if someone manually modifies people list and wants to generate fresh, button works.
+				}
+
+				async function downloadResultScreenshot() {
+					const screenshotBtn = document.getElementById("screenshotBtn");
+					const screenshotStatus = document.getElementById("screenshotStatus");
+					const captureArea = document.getElementById("screenshotContent");
+
+					screenshotBtn.disabled = true;
+					screenshotStatus.textContent = "Creating screenshot...";
+					try {
+						const html2canvas = await loadHtml2Canvas();
+						const canvas = await html2canvas(captureArea, {
+							backgroundColor: "#f8fafc",
+							scale: Math.max(2, window.devicePixelRatio || 1),
+							ignoreElements: (element) =>
+								element.classList.contains("copy-btn"),
+						});
+						const blob = await new Promise((resolve) =>
+							canvas.toBlob(resolve, "image/png"),
+						);
+						if (!blob) {
+							throw new Error("Could not create screenshot image.");
+						}
+
+						const collector =
+							document.getElementById("collectorName").value.trim() ||
+							"random-counter";
+						const safeCollector = collector
+							.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "-")
+							.replace(/\s+/g, "-");
+						const downloadUrl = URL.createObjectURL(blob);
+						const downloadLink = document.createElement("a");
+						downloadLink.href = downloadUrl;
+						downloadLink.download = `${safeCollector}-results.png`;
+						downloadLink.click();
+						window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+						screenshotStatus.textContent = "Screenshot downloaded.";
+					} catch (error) {
+						console.error("Could not create results screenshot.", error);
+						screenshotStatus.textContent =
+							"Could not create screenshot. Please try again.";
+					} finally {
+						screenshotBtn.disabled = false;
+					}
+				}
+
+				function loadHtml2Canvas() {
+					if (typeof window.html2canvas === "function") {
+						return Promise.resolve(window.html2canvas);
+					}
+					if (!html2canvasLoadPromise) {
+						html2canvasLoadPromise = new Promise((resolve, reject) => {
+							const script = document.createElement("script");
+							script.src =
+								"https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
+							script.async = true;
+							script.onload = () => {
+								if (typeof window.html2canvas === "function") {
+									resolve(window.html2canvas);
+								} else {
+									reject(new Error("html2canvas did not initialize."));
+								}
+							};
+							script.onerror = () =>
+								reject(new Error("Could not load html2canvas."));
+							document.head.appendChild(script);
+						}).catch((error) => {
+							html2canvasLoadPromise = null;
+							throw error;
+						});
+					}
+					return html2canvasLoadPromise;
 				}
 
 				// Expose for potential debugging no needed.
